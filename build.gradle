@@ -80,7 +80,6 @@ dependencies {
     implementation "org.hibernate.orm:hibernate-jcache"
     implementation "org.hibernate.validator:hibernate-validator"
     implementation "tools.jackson.datatype:jackson-datatype-hibernate7"
-    implementation "tools.jackson.module:jackson-module-jaxb-annotations"
     testImplementation(libs.archunit.junit5.api) {
         exclude group: 'org.slf4j', module: 'slf4j-api'
     }

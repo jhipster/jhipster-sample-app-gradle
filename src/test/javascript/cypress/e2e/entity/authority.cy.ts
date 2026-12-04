@@ -10,10 +10,10 @@ import {
 } from '../../support/entity';
 
 describe('Authority e2e test', () => {
-  const authorityPageUrl = '/authority';
+  const authorityPageUrl = '/admin/authority';
   let username: string;
   let password: string;
-  const authoritySample = { name: 'cfbf350a-1a84-4374-8e9f-6249929bec18' };
+  const authoritySample = { name: 'e135b5f1-4ae2-4ff4-a62b-dd5b24453899' };
 
   let authority;
 
@@ -46,7 +46,7 @@ describe('Authority e2e test', () => {
 
   it('Authorities menu should load Authorities page', () => {
     cy.visit('/');
-    cy.clickOnAdminMenuItem('authority');
+    cy.clickOnAdminMenuItem('admin/authority');
     cy.wait('@entitiesRequest').then(({ response }) => {
       if (response?.body.length === 0) {
         cy.get(entityTableSelector).should('not.exist');
@@ -76,9 +76,7 @@ describe('Authority e2e test', () => {
         cy.getEntityCreateUpdateHeading('Authority');
         cy.get(entityCreateSaveButtonSelector).should('exist');
         cy.get(entityCreateCancelButtonSelector).click();
-        cy.wait('@entitiesRequest').then(({ response }) => {
-          expect(response?.statusCode).to.equal(200);
-        });
+        cy.wait('@entitiesRequest').its('response.statusCode').should('eq', 200);
         cy.location('pathname').should('eq', authorityPageUrl);
       });
     });
@@ -114,9 +112,7 @@ describe('Authority e2e test', () => {
         cy.get(entityDetailsButtonSelector).first().click();
         cy.getEntityDetailsHeading('authority');
         cy.get(entityDetailsBackButtonSelector).click();
-        cy.wait('@entitiesRequest').then(({ response }) => {
-          expect(response?.statusCode).to.equal(200);
-        });
+        cy.wait('@entitiesRequest').its('response.statusCode').should('eq', 200);
         cy.location('pathname').should('eq', authorityPageUrl);
       });
 
@@ -124,14 +120,9 @@ describe('Authority e2e test', () => {
         cy.get(entityDeleteButtonSelector).last().click();
         cy.getEntityDeleteDialogHeading('authority').should('exist');
         cy.get(entityConfirmDeleteButtonSelector).click();
-        cy.wait('@deleteEntityRequest').then(({ response }) => {
-          expect(response?.statusCode).to.equal(204);
-        });
-        cy.wait('@entitiesRequest').then(({ response }) => {
-          expect(response?.statusCode).to.equal(200);
-        });
+        cy.wait('@deleteEntityRequest').its('response.statusCode').should('eq', 204);
+        cy.wait('@entitiesRequest').its('response.statusCode').should('eq', 200);
         cy.location('pathname').should('eq', authorityPageUrl);
-
         authority = undefined;
       });
     });
@@ -145,8 +136,8 @@ describe('Authority e2e test', () => {
     });
 
     it('should create an instance of Authority', () => {
-      cy.get(`[data-cy="name"]`).type('23582ed6-2fda-418b-921e-be7c894a5fe4');
-      cy.get(`[data-cy="name"]`).should('have.value', '23582ed6-2fda-418b-921e-be7c894a5fe4');
+      cy.get(`[data-cy="name"]`).type('bd1113c9-e6ed-4ea9-88ec-6abcec24defb', { parseSpecialCharSequences: false });
+      cy.get(`[data-cy="name"]`).should('have.value', 'bd1113c9-e6ed-4ea9-88ec-6abcec24defb');
 
       cy.get(entityCreateSaveButtonSelector).click();
 
@@ -154,9 +145,7 @@ describe('Authority e2e test', () => {
         expect(response?.statusCode).to.equal(201);
         authority = response.body;
       });
-      cy.wait('@entitiesRequest').then(({ response }) => {
-        expect(response?.statusCode).to.equal(200);
-      });
+      cy.wait('@entitiesRequest').its('response.statusCode').should('eq', 200);
       cy.location('pathname').should('eq', authorityPageUrl);
     });
   });

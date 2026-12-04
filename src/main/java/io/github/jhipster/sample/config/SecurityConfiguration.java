@@ -15,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer.FrameOptionsConfig;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -24,6 +26,7 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.csrf.*;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.util.AntPathMatcher;
@@ -50,6 +53,23 @@ public class SecurityConfiguration {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    /**
+     * The sessions of each user, to end them when the user can no longer log in with them.
+     * It is kept in memory: with several instances, the sessions are to be shared, with Spring Session for instance.
+     */
+    @Bean
+    public SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    /**
+     * Removes the sessions that end from the {@link SessionRegistry}.
+     */
+    @Bean
+    public static HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
     }
 
     @Bean
@@ -100,6 +120,20 @@ public class SecurityConfiguration {
                     .rememberMeParameter("remember-me")
                     .key(jHipsterProperties.getSecurity().getRememberMe().getKey())
             )
+            .sessionManagement(session ->
+                session
+                    .maximumSessions(-1)
+                    .sessionRegistry(sessionRegistry())
+                    .expiredSessionStrategy(event -> {
+                        String path = event.getRequest().getRequestURI().substring(event.getRequest().getContextPath().length());
+                        if (new AntPathMatcher().match("/api/**", path)) {
+                            event.getResponse().setStatus(HttpStatus.UNAUTHORIZED.value());
+                        } else {
+                            // The session ended, the page is requested again without it.
+                            event.getResponse().sendRedirect(event.getRequest().getRequestURI());
+                        }
+                    })
+            )
             .exceptionHandling(exceptionHanding -> {
                 AntPathMatcher pathMatcher = new AntPathMatcher();
                 RequestMatcher apiRequestMatcher = request -> pathMatcher.match("/api/**", request.getRequestURI());
@@ -147,8 +181,21 @@ public class SecurityConfiguration {
              */
             this.xor.handle(request, response, csrfToken);
 
-            // Render the token value to a cookie by causing the deferred token to be loaded.
-            csrfToken.get();
+            // Render the token value to a cookie by causing the deferred token to be loaded, except in file responses,
+            // which a shared cache may keep.
+            if (!isFileRequest(request)) {
+                csrfToken.get();
+            }
+        }
+
+        /**
+         * Whether the request asks for a file: a path that contains a period, the rule of the SpaWebFilter, other than the
+         * index.html of the client, which is not cached. It also takes in API paths that contain a period, on purpose: the client
+         * gets the cookie from its pages and from /api/account.
+         */
+        private static boolean isFileRequest(HttpServletRequest request) {
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            return path.contains(".") && !"/index.html".equals(path);
         }
 
         @Override

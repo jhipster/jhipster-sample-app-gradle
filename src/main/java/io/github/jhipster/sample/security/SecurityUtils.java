@@ -6,6 +6,7 @@ import java.util.stream.Stream;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -16,6 +17,21 @@ import org.springframework.security.core.userdetails.UserDetails;
 public final class SecurityUtils {
 
     private SecurityUtils() {}
+
+    /**
+     * Get the authorities of an authentication, without the factors Spring Security adds for the way the user authenticated
+     * ({@link FactorGrantedAuthority}), which are not authorities of the user.
+     *
+     * @param authentication the authentication.
+     * @return the names of the authorities of the user.
+     */
+    public static Stream<String> getUserAuthorities(Authentication authentication) {
+        return authentication
+            .getAuthorities()
+            .stream()
+            .filter(authority -> !(authority instanceof FactorGrantedAuthority))
+            .map(GrantedAuthority::getAuthority);
+    }
 
     /**
      * Get the login of the current user.

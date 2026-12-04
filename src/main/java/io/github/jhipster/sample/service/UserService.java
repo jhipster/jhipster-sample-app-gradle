@@ -6,7 +6,7 @@ import io.github.jhipster.sample.domain.User;
 import io.github.jhipster.sample.repository.AuthorityRepository;
 import io.github.jhipster.sample.repository.PersistentTokenRepository;
 import io.github.jhipster.sample.repository.UserRepository;
-import io.github.jhipster.sample.security.AuthoritiesConstants;
+import io.github.jhipster.sample.security.OpenSessions;
 import io.github.jhipster.sample.security.SecurityUtils;
 import io.github.jhipster.sample.service.dto.AdminUserDTO;
 import io.github.jhipster.sample.service.dto.UserDTO;
@@ -21,9 +21,12 @@ import org.springframework.cache.CacheManager;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
 import tech.jhipster.security.RandomUtil;
 
 /**
@@ -35,40 +38,36 @@ public class UserService {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserService.class);
 
-    private final UserRepository userRepository;
+    protected final UserRepository userRepository;
 
-    private final PasswordEncoder passwordEncoder;
+    protected final PasswordEncoder passwordEncoder;
 
-    private final PersistentTokenRepository persistentTokenRepository;
+    protected final PersistentTokenRepository persistentTokenRepository;
 
-    private final AuthorityRepository authorityRepository;
+    protected final AuthorityRepository authorityRepository;
 
-    private final CacheManager cacheManager;
+    protected final CacheManager cacheManager;
+
+    protected final SessionRegistry sessionRegistry;
+
+    protected final OpenSessions openSessions;
 
     public UserService(
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
         PersistentTokenRepository persistentTokenRepository,
         AuthorityRepository authorityRepository,
-        CacheManager cacheManager
+        CacheManager cacheManager,
+        SessionRegistry sessionRegistry,
+        OpenSessions openSessions
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.persistentTokenRepository = persistentTokenRepository;
         this.authorityRepository = authorityRepository;
         this.cacheManager = cacheManager;
-    }
-
-    public Optional<User> activateRegistration(String key) {
-        LOG.debug("Activating user for activation key {}", key);
-        return userRepository.findOneByActivationKey(key).map(user -> {
-            // activate given user for the registration key.
-            user.setActivated(true);
-            user.setActivationKey(null);
-            this.clearUserCaches(user);
-            LOG.debug("Activated user: {}", user);
-            return user;
-        });
+        this.sessionRegistry = sessionRegistry;
+        this.openSessions = openSessions;
     }
 
     public Optional<User> completePasswordReset(String newPassword, String key) {
@@ -80,6 +79,8 @@ public class UserService {
                 user.setPassword(passwordEncoder.encode(newPassword));
                 user.setResetKey(null);
                 user.setResetDate(null);
+                removePersistentTokens(user);
+                expireSessions(user.getLogin(), false);
                 this.clearUserCaches(user);
                 return user;
             });
@@ -97,61 +98,13 @@ public class UserService {
             });
     }
 
-    public User registerUser(AdminUserDTO userDTO, String password) {
-        userRepository.findOneByLogin(userDTO.getLogin().toLowerCase()).ifPresent(existingUser -> {
-            boolean removed = removeNonActivatedUser(existingUser);
-            if (!removed) {
-                throw new UsernameAlreadyUsedException();
-            }
-        });
-        userRepository.findOneByEmailIgnoreCase(userDTO.getEmail()).ifPresent(existingUser -> {
-            boolean removed = removeNonActivatedUser(existingUser);
-            if (!removed) {
-                throw new EmailAlreadyUsedException();
-            }
-        });
-        User newUser = new User();
-        String encryptedPassword = passwordEncoder.encode(password);
-        newUser.setLogin(userDTO.getLogin().toLowerCase());
-        // new user gets initially a generated password
-        newUser.setPassword(encryptedPassword);
-        newUser.setFirstName(userDTO.getFirstName());
-        newUser.setLastName(userDTO.getLastName());
-        if (userDTO.getEmail() != null) {
-            newUser.setEmail(userDTO.getEmail().toLowerCase());
-        }
-        newUser.setImageUrl(userDTO.getImageUrl());
-        newUser.setLangKey(userDTO.getLangKey());
-        // new user is not active
-        newUser.setActivated(false);
-        // new user gets registration key
-        newUser.setActivationKey(RandomUtil.generateActivationKey());
-        Set<Authority> authorities = new HashSet<>();
-        authorityRepository.findById(AuthoritiesConstants.USER).ifPresent(authorities::add);
-        newUser.setAuthorities(authorities);
-        userRepository.save(newUser);
-        this.clearUserCaches(newUser);
-        LOG.debug("Created Information for User: {}", newUser);
-        return newUser;
-    }
-
-    private boolean removeNonActivatedUser(User existingUser) {
-        if (existingUser.isActivated()) {
-            return false;
-        }
-        userRepository.delete(existingUser);
-        userRepository.flush();
-        this.clearUserCaches(existingUser);
-        return true;
-    }
-
     public User createUser(AdminUserDTO userDTO) {
         User user = new User();
-        user.setLogin(userDTO.getLogin().toLowerCase());
+        user.setLogin(userDTO.getLogin().toLowerCase(Locale.ENGLISH));
         user.setFirstName(userDTO.getFirstName());
         user.setLastName(userDTO.getLastName());
         if (userDTO.getEmail() != null) {
-            user.setEmail(userDTO.getEmail().toLowerCase());
+            user.setEmail(userDTO.getEmail().toLowerCase(Locale.ENGLISH));
         }
         user.setImageUrl(userDTO.getImageUrl());
         if (userDTO.getLangKey() == null) {
@@ -169,8 +122,7 @@ public class UserService {
                 .getAuthorities()
                 .stream()
                 .map(authorityRepository::findById)
-                .filter(Optional::isPresent)
-                .map(Optional::get)
+                .flatMap(Optional::stream)
                 .collect(Collectors.toSet());
             user.setAuthorities(authorities);
         }
@@ -187,19 +139,22 @@ public class UserService {
      * @return updated user.
      */
     public Optional<AdminUserDTO> updateUser(AdminUserDTO userDTO) {
-        return Optional.of(userRepository.findById(userDTO.getId()))
-            .filter(Optional::isPresent)
-            .map(Optional::get)
+        return userRepository
+            .findById(userDTO.getId())
             .map(user -> {
                 this.clearUserCaches(user);
-                user.setLogin(userDTO.getLogin().toLowerCase());
+                AdminUserDTO previousUser = new AdminUserDTO(user);
+                user.setLogin(userDTO.getLogin().toLowerCase(Locale.ENGLISH));
                 user.setFirstName(userDTO.getFirstName());
                 user.setLastName(userDTO.getLastName());
                 if (userDTO.getEmail() != null) {
-                    user.setEmail(userDTO.getEmail().toLowerCase());
+                    user.setEmail(userDTO.getEmail().toLowerCase(Locale.ENGLISH));
                 }
                 user.setImageUrl(userDTO.getImageUrl());
                 user.setActivated(userDTO.isActivated());
+                if (!userDTO.isActivated()) {
+                    removePersistentTokens(user);
+                }
                 user.setLangKey(userDTO.getLangKey());
                 Set<Authority> managedAuthorities = user.getAuthorities();
                 managedAuthorities.clear();
@@ -207,9 +162,16 @@ public class UserService {
                     .getAuthorities()
                     .stream()
                     .map(authorityRepository::findById)
-                    .filter(Optional::isPresent)
-                    .map(Optional::get)
+                    .flatMap(Optional::stream)
                     .forEach(managedAuthorities::add);
+                if (
+                    !user.isActivated() ||
+                    !previousUser.getLogin().equals(user.getLogin()) ||
+                    !Objects.equals(previousUser.getAuthorities(), new AdminUserDTO(user).getAuthorities())
+                ) {
+                    // The sessions keep the login and the authorities they started with.
+                    expireSessions(previousUser.getLogin(), false);
+                }
                 userRepository.save(user);
                 this.clearUserCaches(user);
                 LOG.debug("Changed Information for User: {}", user);
@@ -220,6 +182,8 @@ public class UserService {
 
     public void deleteUser(String login) {
         userRepository.findOneByLogin(login).ifPresent(user -> {
+            removePersistentTokens(user);
+            expireSessions(user.getLogin(), false);
             userRepository.delete(user);
             this.clearUserCaches(user);
             LOG.debug("Deleted User: {}", user);
@@ -242,7 +206,7 @@ public class UserService {
                 user.setFirstName(firstName);
                 user.setLastName(lastName);
                 if (email != null) {
-                    user.setEmail(email.toLowerCase());
+                    user.setEmail(email.toLowerCase(Locale.ENGLISH));
                 }
                 user.setLangKey(langKey);
                 user.setImageUrl(imageUrl);
@@ -252,7 +216,6 @@ public class UserService {
             });
     }
 
-    @Transactional
     public void changePassword(String currentClearTextPassword, String newPassword) {
         SecurityUtils.getCurrentUserLogin()
             .flatMap(userRepository::findOneByLogin)
@@ -263,6 +226,8 @@ public class UserService {
                 }
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
+                removePersistentTokens(user);
+                expireSessions(user.getLogin(), true);
                 this.clearUserCaches(user);
                 LOG.debug("Changed password for User: {}", user);
             });
@@ -306,18 +271,38 @@ public class UserService {
     }
 
     /**
-     * Not activated users should be automatically deleted after 3 days.
-     * <p>
-     * This is scheduled to get fired every day, at 01:00 (am).
+     * Removes the remember-me logins of a user whose credentials changed or who can no longer log in.
      */
-    @Scheduled(cron = "0 0 1 * * ?")
-    public void removeNotActivatedUsers() {
-        userRepository
-            .findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(Instant.now().minus(3, ChronoUnit.DAYS))
-            .forEach(user -> {
-                LOG.debug("Deleting not activated user {}", user.getLogin());
-                userRepository.delete(user);
-                this.clearUserCaches(user);
+    private void removePersistentTokens(User user) {
+        persistentTokenRepository.findByUser(user).forEach(token -> {
+            LOG.debug("Deleting token {}", token.getSeries());
+            user.getPersistentTokens().remove(token);
+            persistentTokenRepository.delete(token);
+        });
+    }
+
+    /**
+     * Ends the sessions of a user whose credentials changed or who can no longer log in.
+     *
+     * @param login the login of the user.
+     * @param keepCurrentSession whether the session of the current request stays, the one of the user changing its own password.
+     */
+    protected void expireSessions(String login, boolean keepCurrentSession) {
+        String currentSessionId =
+            keepCurrentSession && RequestContextHolder.getRequestAttributes() != null
+                ? RequestContextHolder.getRequestAttributes().getSessionId()
+                : null;
+        sessionRegistry
+            .getAllPrincipals()
+            .stream()
+            .filter(principal -> principal instanceof UserDetails userDetails && userDetails.getUsername().equals(login))
+            .flatMap(principal -> sessionRegistry.getAllSessions(principal, false).stream())
+            .filter(session -> !session.getSessionId().equals(currentSessionId))
+            .toList()
+            .forEach(session -> {
+                session.expireNow();
+                // Ends it now, closing its WebSocket connections, instead of at its next request.
+                openSessions.invalidate(session.getSessionId());
             });
     }
 
@@ -330,7 +315,7 @@ public class UserService {
         return authorityRepository.findAll().stream().map(Authority::getName).toList();
     }
 
-    private void clearUserCaches(User user) {
+    protected void clearUserCaches(User user) {
         Objects.requireNonNull(cacheManager.getCache(UserRepository.USERS_BY_LOGIN_CACHE)).evictIfPresent(user.getLogin());
         if (user.getEmail() != null) {
             Objects.requireNonNull(cacheManager.getCache(UserRepository.USERS_BY_EMAIL_CACHE)).evictIfPresent(user.getEmail());

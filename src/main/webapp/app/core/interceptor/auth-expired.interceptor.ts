@@ -4,11 +4,15 @@ import { Router } from '@angular/router';
 
 import { tap } from 'rxjs';
 
-import { StateStorageService } from 'app/core/auth';
+import { AccountService, StateStorageService } from 'app/core/auth';
 import { LoginService } from 'app/login/login.service';
+
+// The 401s of the requests in parallel come before the login is reached: the first one leaves for it.
+let loginNavigation: Promise<boolean> | undefined;
 
 export const authExpiredInterceptor: HttpInterceptorFn = (req, next) => {
   const loginService = inject(LoginService);
+  const accountService = inject(AccountService);
   const stateStorageService = inject(StateStorageService);
   const router = inject(Router);
 
@@ -20,9 +24,16 @@ export const authExpiredInterceptor: HttpInterceptorFn = (req, next) => {
             loginService.logoutInClient();
             return;
           }
+          if (loginNavigation) {
+            return;
+          }
           stateStorageService.storeUrl(router.routerState.snapshot.url);
+          // Only a session that was authenticated has expired.
+          const sessionExpired = accountService.isAuthenticated();
           loginService.logout();
-          router.navigate(['/login']);
+          loginNavigation = router.navigate(['/login'], { state: { sessionExpired } }).finally(() => {
+            loginNavigation = undefined;
+          });
         }
       },
     }),

@@ -5,7 +5,7 @@ gatling-highcharts = "3.16.1"
 # jhipster-needle-gradle-build-src-dependency-catalog-version - Deprecated: JHipster will add additional versions for convention plugins here
 
 [libraries]
-jib-plugin = { module = "com.google.cloud.tools:jib-gradle-plugin", version = "3.5.5" }
+jib-plugin = { module = "com.google.cloud.tools:jib-gradle-plugin", version = "3.5.4" }
 modernizer-plugin = { module = "com.github.andygoossens:gradle-modernizer-plugin", version = "1.15.0" }
 nohttp-plugin = { module = "io.spring.nohttp:nohttp-gradle", version = "0.0.11" }
 sonarqube-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version = "7.6.0.18749" }

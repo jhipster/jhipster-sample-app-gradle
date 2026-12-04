@@ -1,11 +1,11 @@
 package io.github.jhipster.sample.web.rest;
 
 import static io.github.jhipster.sample.domain.BankAccountAsserts.*;
-import static io.github.jhipster.sample.web.rest.TestUtil.createUpdateProxyForBean;
-import static io.github.jhipster.sample.web.rest.TestUtil.sameNumber;
+import static io.github.jhipster.sample.test.util.TestUtil.convertObjectToPartialUpdateBody;
+import static io.github.jhipster.sample.test.util.TestUtil.createUpdateProxyForBean;
+import static io.github.jhipster.sample.test.util.TestUtil.sameNumber;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
-import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -16,38 +16,35 @@ import io.github.jhipster.sample.repository.BankAccountRepository;
 import io.github.jhipster.sample.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Integration tests for the {@link BankAccountResource} REST controller.
  */
 @IntegrationTest
-@ExtendWith(MockitoExtension.class)
 @AutoConfigureMockMvc
 @WithMockUser
 class BankAccountResourceIT {
 
-    private static final String DEFAULT_NAME = "AAAAAAAAAA";
-    private static final String UPDATED_NAME = "BBBBBBBBBB";
+    private static final String DEFAULT_NAME = "everlasting pulse";
+    private static final String UPDATED_NAME = "flash forenenst";
 
-    private static final BigDecimal DEFAULT_BALANCE = new BigDecimal(1);
-    private static final BigDecimal UPDATED_BALANCE = new BigDecimal(2);
+    private static final BigDecimal DEFAULT_BALANCE = new BigDecimal("21243.86");
+    private static final BigDecimal UPDATED_BALANCE = new BigDecimal("31136.95");
 
     private static final String ENTITY_API_URL = "/api/bank-accounts";
     private static final String ENTITY_API_URL_ID = ENTITY_API_URL + "/{id}";
@@ -63,9 +60,6 @@ class BankAccountResourceIT {
 
     @Autowired
     private UserRepository userRepository;
-
-    @Mock
-    private BankAccountRepository bankAccountRepositoryMock;
 
     @Autowired
     private EntityManager em;
@@ -153,6 +147,31 @@ class BankAccountResourceIT {
 
     @Test
     @Transactional
+    void patchBankAccountWithOutOfRangeId() throws Exception {
+        // Initialize the database
+        insertedBankAccount = bankAccountRepository.saveAndFlush(bankAccount);
+
+        long databaseSizeBeforeUpdate = getRepositoryCount();
+
+        // An id out of the range of its type is not the id of the url, even if it wraps around to it
+        var patchJson = om.createObjectNode();
+        patchJson.put("id", java.math.BigInteger.valueOf(insertedBankAccount.getId()).add(java.math.BigInteger.ONE.shiftLeft(64)));
+
+        restBankAccountMockMvc
+            .perform(
+                patch(ENTITY_API_URL_ID, insertedBankAccount.getId())
+                    .with(csrf())
+                    .contentType("application/merge-patch+json")
+                    .content(om.writeValueAsBytes(patchJson))
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.idinvalid"));
+
+        assertSameRepositoryCount(databaseSizeBeforeUpdate);
+    }
+
+    @Test
+    @Transactional
     void checkNameIsRequired() throws Exception {
         long databaseSizeBeforeTest = getRepositoryCount();
         // set the field null
@@ -183,6 +202,27 @@ class BankAccountResourceIT {
         assertSameRepositoryCount(databaseSizeBeforeTest);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "name", "balance" })
+    @Transactional
+    void checkFieldIsRequiredOnPatch(String fieldName) throws Exception {
+        // Initialize the database
+        insertedBankAccount = bankAccountRepository.saveAndFlush(bankAccount);
+
+        // Patch the field to null, which fails.
+        ObjectNode bankAccountPatch = om.valueToTree(bankAccount);
+        bankAccountPatch.putNull(fieldName);
+
+        restBankAccountMockMvc
+            .perform(
+                patch(ENTITY_API_URL_ID, bankAccount.getId())
+                    .with(csrf())
+                    .contentType("application/merge-patch+json")
+                    .content(om.writeValueAsBytes(bankAccountPatch))
+            )
+            .andExpect(status().isBadRequest());
+    }
+
     @Test
     @Transactional
     void getAllBankAccounts() throws Exception {
@@ -199,21 +239,17 @@ class BankAccountResourceIT {
             .andExpect(jsonPath("$.[*].balance").value(hasItem(sameNumber(DEFAULT_BALANCE))));
     }
 
-    @SuppressWarnings({ "unchecked" })
-    void getAllBankAccountsWithEagerRelationshipsIsEnabled() throws Exception {
-        when(bankAccountRepositoryMock.findAllWithEagerRelationships()).thenReturn(new ArrayList<>());
+    @Test
+    @Transactional
+    void getAllBankAccountsWithoutEagerRelationships() throws Exception {
+        // Initialize the database
+        insertedBankAccount = bankAccountRepository.saveAndFlush(bankAccount);
 
-        restBankAccountMockMvc.perform(get(ENTITY_API_URL + "?eagerload=true")).andExpect(status().isOk());
-
-        verify(bankAccountRepositoryMock, times(1)).findAllWithEagerRelationships();
-    }
-
-    @SuppressWarnings({ "unchecked" })
-    void getAllBankAccountsWithEagerRelationshipsIsNotEnabled() throws Exception {
-        when(bankAccountRepositoryMock.findAllWithEagerRelationships()).thenReturn(new ArrayList<>());
-
-        restBankAccountMockMvc.perform(get(ENTITY_API_URL + "?eagerload=false")).andExpect(status().isOk());
-        verify(bankAccountRepositoryMock, times(1)).findAll(any(Pageable.class));
+        // Get all the bankAccountList without loading the relationships
+        restBankAccountMockMvc
+            .perform(get(ENTITY_API_URL + "?eagerload=false&sort=id,desc"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.[*].id").value(hasItem(bankAccount.getId().intValue())));
     }
 
     @Test
@@ -293,7 +329,7 @@ class BankAccountResourceIT {
         long databaseSizeBeforeUpdate = getRepositoryCount();
         bankAccount.setId(longCount.incrementAndGet());
 
-        // If url ID doesn't match entity ID, it will throw BadRequestAlertException
+        // If URL ID doesn't match entity ID, it will throw BadRequestAlertException
         restBankAccountMockMvc
             .perform(
                 put(ENTITY_API_URL_ID, longCount.incrementAndGet())
@@ -313,7 +349,7 @@ class BankAccountResourceIT {
         long databaseSizeBeforeUpdate = getRepositoryCount();
         bankAccount.setId(longCount.incrementAndGet());
 
-        // If url ID doesn't match entity ID, it will throw BadRequestAlertException
+        // If URL ID doesn't match entity ID, it will throw BadRequestAlertException
         restBankAccountMockMvc
             .perform(put(ENTITY_API_URL).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(bankAccount)))
             .andExpect(status().isMethodNotAllowed());
@@ -339,7 +375,7 @@ class BankAccountResourceIT {
                 patch(ENTITY_API_URL_ID, partialUpdatedBankAccount.getId())
                     .with(csrf())
                     .contentType("application/merge-patch+json")
-                    .content(om.writeValueAsBytes(partialUpdatedBankAccount))
+                    .content(convertObjectToPartialUpdateBody(om, partialUpdatedBankAccount))
             )
             .andExpect(status().isOk());
 
@@ -371,7 +407,7 @@ class BankAccountResourceIT {
                 patch(ENTITY_API_URL_ID, partialUpdatedBankAccount.getId())
                     .with(csrf())
                     .contentType("application/merge-patch+json")
-                    .content(om.writeValueAsBytes(partialUpdatedBankAccount))
+                    .content(convertObjectToPartialUpdateBody(om, partialUpdatedBankAccount))
             )
             .andExpect(status().isOk());
 
@@ -407,7 +443,7 @@ class BankAccountResourceIT {
         long databaseSizeBeforeUpdate = getRepositoryCount();
         bankAccount.setId(longCount.incrementAndGet());
 
-        // If url ID doesn't match entity ID, it will throw BadRequestAlertException
+        // If URL ID doesn't match entity ID, it will throw BadRequestAlertException
         restBankAccountMockMvc
             .perform(
                 patch(ENTITY_API_URL_ID, longCount.incrementAndGet())
@@ -427,7 +463,7 @@ class BankAccountResourceIT {
         long databaseSizeBeforeUpdate = getRepositoryCount();
         bankAccount.setId(longCount.incrementAndGet());
 
-        // If url ID doesn't match entity ID, it will throw BadRequestAlertException
+        // If URL ID doesn't match entity ID, it will throw BadRequestAlertException
         restBankAccountMockMvc
             .perform(
                 patch(ENTITY_API_URL).with(csrf()).contentType("application/merge-patch+json").content(om.writeValueAsBytes(bankAccount))

@@ -49,10 +49,10 @@ describe('Sessions', () => {
 
       expect(mockAccountService.identity).toHaveBeenCalled();
       expect(service.findAll).toHaveBeenCalled();
-      expect(comp.success).toBe(false);
-      expect(comp.error).toBe(false);
-      expect(comp.account).toEqual(account);
-      expect(comp.sessions).toEqual(sessions);
+      expect(comp.success()).toBe(false);
+      expect(comp.error()).toBe(false);
+      expect(comp.account()).toEqual(account);
+      expect(comp.sessions()).toEqual(sessions);
     },
   ));
 
@@ -75,13 +75,13 @@ describe('Sessions', () => {
     (mockAccountService: AccountService, service: SessionsService) => {
       mockAccountService.identity = vi.fn(() => of(account));
       vi.spyOn(service, 'findAll').mockReturnValue(of(sessions));
-      vi.spyOn(service, 'delete').mockReturnValue(throwError(Error));
+      vi.spyOn(service, 'delete').mockReturnValue(throwError(() => new Error()));
 
       comp.ngOnInit();
       comp.invalidate('xyz');
 
-      expect(comp.success).toBe(false);
-      expect(comp.error).toBe(true);
+      expect(comp.success()).toBe(false);
+      expect(comp.error()).toBe(true);
     },
   ));
 
@@ -95,8 +95,8 @@ describe('Sessions', () => {
       comp.ngOnInit();
       comp.invalidate('xyz');
 
-      expect(comp.error).toBe(false);
-      expect(comp.success).toBe(true);
+      expect(comp.error()).toBe(false);
+      expect(comp.success()).toBe(true);
     },
   ));
 });

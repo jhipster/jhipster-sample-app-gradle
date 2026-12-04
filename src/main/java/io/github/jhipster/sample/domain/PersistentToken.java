@@ -86,7 +86,7 @@ public class PersistentToken implements Serializable {
     }
 
     public void setUserAgent(String userAgent) {
-        if (userAgent.length() >= MAX_USER_AGENT_LEN) {
+        if (userAgent != null && userAgent.length() >= MAX_USER_AGENT_LEN) {
             this.userAgent = userAgent.substring(0, MAX_USER_AGENT_LEN - 1);
         } else {
             this.userAgent = userAgent;
@@ -122,7 +122,6 @@ public class PersistentToken implements Serializable {
     public String toString() {
         return "PersistentToken{" +
             "series='" + series + '\'' +
-            ", tokenValue='" + tokenValue + '\'' +
             ", tokenDate=" + tokenDate +
             ", ipAddress='" + ipAddress + '\'' +
             ", userAgent='" + userAgent + '\'' +

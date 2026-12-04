@@ -78,7 +78,7 @@ def webapp_test = tasks.register('webapp_test', NpmTask) {
 
     outputs.file("build/test-results/TESTS-results-sonar-vitest.xml")
         .withPropertyName("vitest-result")
-    outputs.file("build/test-results/lcov.info")
+    outputs.dir("build/test-results/lcov-report/")
         .withPropertyName("coverage-result")
 
     dependsOn(npmInstall, compileTestJava)

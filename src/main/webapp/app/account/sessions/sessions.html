@@ -1,16 +1,16 @@
 <div>
-  @if (account) {
+  @if (account(); as account) {
     <h2 id="session-page-heading" jhiTranslate="sessions.title" [translateValues]="{ username: account.login }">
       Active sessions for [<strong>{{ account.login }}</strong
       >]
     </h2>
   }
 
-  @if (success) {
+  @if (success()) {
     <div class="alert alert-success" jhiTranslate="sessions.messages.success"><strong>Session invalidated!</strong></div>
   }
 
-  @if (error) {
+  @if (error()) {
     <div class="alert alert-danger" jhiTranslate="sessions.messages.error">
       <strong>An error has occurred!</strong> The session could not be invalidated.
     </div>
@@ -27,7 +27,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (session of sessions; track $index) {
+        @for (session of sessions(); track session.series) {
           <tr>
             <td>{{ session.ipAddress }}</td>
             <td>{{ session.userAgent }}</td>
