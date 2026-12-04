@@ -7,8 +7,8 @@ plugins {
 
 if (project.hasProperty("nodeInstall")) {
     node {
-        version = "24.21.0"
-        npmVersion = "12.0.2"
+        version = "24.23.0"
+        npmVersion = "12.2.3"
         download = true
     }
 
@@ -76,12 +76,10 @@ def webapp_test = tasks.register('webapp_test', NpmTask) {
         .withPropertyName("src/main/webapp/")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 
-    outputs.dir("build/test-results/jest/")
-        .withPropertyName("jest-result-dir")
-    outputs.file("build/test-results/TESTS-results-jest.xml")
-        .withPropertyName("jest-result")
-        outputs.file("build/test-results/clover.xml")
-        .withPropertyName("clover-result")
+    outputs.file("build/test-results/TESTS-results-sonar-vitest.xml")
+        .withPropertyName("vitest-result")
+    outputs.file("build/test-results/lcov.info")
+        .withPropertyName("coverage-result")
 
     dependsOn(npmInstall, compileTestJava)
     args = ["run", "webapp:test"]

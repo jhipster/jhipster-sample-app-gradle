@@ -10,7 +10,9 @@ dependencies {
   if (project.hasProperty("prod") || project.hasProperty("gae")) {
   liquibaseRuntime "com.mysql:mysql-connector-j"
   }
-  liquibaseRuntime "org.liquibase.ext:liquibase-hibernate6:${liquibaseVersion}"
+  // The diffLog activity's hibernate:spring reference reads the compiled entities.
+  liquibaseRuntime sourceSets.main.output
+  liquibaseRuntime "org.liquibase.ext:liquibase-hibernate7:${liquibaseVersion}"
   // jhipster-needle-gradle-dependency - JHipster will add additional dependencies here
 }
 
@@ -28,6 +30,8 @@ liquibase {
       changelogFile "src/main/resources/config/liquibase/master.xml"
       logLevel "debug"
       classpath "src/main/resources/"
+      // Liquibase 5 resolves the changelog and its includes from the search path.
+      searchPath ".,src/main/resources/"
     }
     diffLog {
       driver "org.h2.Driver"
@@ -37,6 +41,9 @@ liquibase {
       referenceUrl "hibernate:spring:io.github.jhipster.sample.domain?dialect=org.hibernate.dialect.H2Dialect&hibernate.physical_naming_strategy=org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy&hibernate.implicit_naming_strategy=org.springframework.boot.hibernate.SpringImplicitNamingStrategy"
       logLevel "debug"
       classpath layout.buildDirectory.dir("classes/java/main").get().asFile.absolutePath
+      // liquibaseUpdate runs the test context, which creates jhi_date_time_wrapper for the test-only DateTimeWrapper entity.
+      // (?i) matches the name case-insensitively, since H2 stores it in upper case.
+      excludeObjects "(?i)jhi_date_time_wrapper"
     }
   }
 

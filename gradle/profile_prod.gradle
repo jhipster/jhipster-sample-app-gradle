@@ -36,12 +36,9 @@ processResources {
 
     inputs.property('version', version)
     inputs.property('springProfiles', springProfiles)
-    filesMatching("**/application.yml") {
+    filesMatching("config/**/*.yml") {
         filter {
-            it.replace("@project.version@", version)
-        }
-        filter {
-            it.replace("@spring.profiles.active@", springProfiles)
+            it.replace("@project.version@", version).replace("@spring.profiles.active@", springProfiles)
         }
     }
 }
